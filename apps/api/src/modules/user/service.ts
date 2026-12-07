@@ -1,16 +1,8 @@
 import { sql } from '../../utils/db';
-import type { AuthUser} from '../auth';
+import type { AuthUser } from '../auth';
 
 export interface UserProfile extends AuthUser {
   competitorId: string;
-}
-
-export interface CompetitorProfile {
-  competitorId: string;
-  userId: number;
-  wcaId: string | null;
-  name: string;
-  region: string;
 }
 
 export abstract class User {

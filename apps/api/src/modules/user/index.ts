@@ -20,18 +20,6 @@ export const user = new Elysia({ prefix: '/users' })
     },
     { requireAuth: true },
   )
-  .get(
-    '/competitors/:wcaId',
-    async ({ params, status }) => {
-      const competitor = await User.getCompetitorByWcaId(params.wcaId);
-
-      if (!competitor)
-        return status(404, { error: 'Competitor not found' });
-
-      return { competitor };
-    },
-    { params: UserModel.wcaIdParam },
-  )
   .patch(
     '/:userId/role',
     async ({ params, body, user, status }) => {

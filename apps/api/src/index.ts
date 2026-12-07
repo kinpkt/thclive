@@ -1,8 +1,12 @@
 import { Elysia } from 'elysia';
 import { auth } from './modules/auth';
+import { competitor } from './modules/competitor';
+import { user } from './modules/user';
 
 const app = new Elysia()
   .use(auth)
+  .use(user)
+  .use(competitor)
   .get('/', () => ({ ok: true, message: 'Hello from Elysia' }))
   .get('/health', () => ({ message: 'Health checked!' }))
 

@@ -11,9 +11,6 @@ export const UserModel = {
   userIdParam: t.Object({
     userId: t.Numeric(),
   }),
-  wcaIdParam: t.Object({
-    wcaId: t.String({ minLength: 10, maxLength: 10 }),
-  }),
   updateRoleBody: t.Object({
     role: UserRoleSchema,
   }),
