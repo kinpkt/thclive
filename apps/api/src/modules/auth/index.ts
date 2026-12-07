@@ -1,13 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { sql } from '../../utils/db';
-import {
-  buildWcaAuthorizeUrl,
-  createPkcePair,
-  exchangeWcaAuthCode,
-  randomToken,
-  sha256Hex,
-  upsertWcaUser,
-} from './service';
+import { Auth } from './service';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
@@ -21,34 +14,58 @@ export interface AuthUser {
   region: string;
 }
 
-export const authPlugin = new Elysia({ name: 'auth-plugin' }).derive(
-  { as: 'global' },
-  async ({ cookie: { session } }) => {
-    const raw = session?.value;
-    if (!raw || typeof raw !== 'string')
-      return { user: null as AuthUser | null, tokenHash: null as string | null };
+export const authPlugin = new Elysia({ name: 'auth-plugin' })
+  .derive(
+    { as: 'global' },
+    async ({ cookie: { session } }) => {
+      const raw = session?.value;
+      if (!raw || typeof raw !== 'string')
+        return { user: null as AuthUser | null, tokenHash: null as string | null };
 
-    const tokenHash = await sha256Hex(raw);
-    const [row] = await sql < AuthUser[]> `
-      SELECT u.user_id AS id, u.role, c.wca_id AS "wcaId", c.name, c.region
-      FROM sessions s
-      JOIN users u ON u.user_id = s.user_id
-      JOIN competitors c ON c.user_id = u.user_id
-      WHERE s.token_hash = ${tokenHash} AND s.expires_at > NOW()
-    `;
+      const tokenHash = await Auth.sha256Hex(raw);
+      const [row] = await sql < AuthUser[]> `
+        SELECT u.user_id AS id, u.role, c.wca_id AS "wcaId", c.name, c.region
+        FROM sessions s
+        JOIN users u ON u.user_id = s.user_id
+        JOIN competitors c ON c.user_id = u.user_id
+        WHERE s.token_hash = ${tokenHash} AND s.expires_at > NOW()
+      `;
 
-    return {
-      user: row ?? null,
-      tokenHash: row ? tokenHash : null,
-    };
-  }
-);
+      return {
+        user: row ?? null,
+        tokenHash: row ? tokenHash : null,
+      };
+    }
+  )
+  .macro({
+    requireAuth: {
+      resolve({ user, status }) {
+        if (!user)
+          return status(401, { error: 'Unauthenticated' });
+
+        return { user };
+      },
+    },
+    requireRole(allowedRoles: AuthUser['role'][]) {
+      return {
+        resolve({ user, status }) {
+          if (!user)
+            return status(401, { error: 'Unauthenticated' });
+
+          if (!allowedRoles.includes(user.role))
+            return status(403, { error: 'Forbidden' });
+
+          return { user };
+        },
+      };
+    },
+  });
 
 export const auth = new Elysia({ prefix: '/auth' })
   .use(authPlugin)
   .get('/login', async ({ cookie: { oauth_state, oauth_pkce }, redirect }) => {
-    const state = randomToken(32);
-    const { verifier, challenge } = await createPkcePair();
+    const state = Auth.randomToken(32);
+    const { verifier, challenge } = await Auth.createPkcePair();
 
     const tempOpts = {
       httpOnly: true,
@@ -60,7 +77,7 @@ export const auth = new Elysia({ prefix: '/auth' })
     oauth_state.set({ value: state, ...tempOpts });
     oauth_pkce.set({ value: verifier, ...tempOpts });
 
-    return redirect(buildWcaAuthorizeUrl(state, challenge));
+    return redirect(Auth.buildWcaAuthorizeUrl(state, challenge));
   })
 
   .get(
@@ -79,11 +96,11 @@ export const auth = new Elysia({ prefix: '/auth' })
         return status(400, { error: 'Invalid OAuth state or code' });
       }
 
-      const tokens = await exchangeWcaAuthCode(query.code, String(codeVerifier));
-      const userId = await upsertWcaUser(tokens.access_token);
+      const tokens = await Auth.exchangeWcaAuthCode(query.code, String(codeVerifier));
+      const userId = await Auth.upsertWcaUser(tokens.access_token);
 
-      const rawSession = randomToken(32);
-      const tokenHash = await sha256Hex(rawSession);
+      const rawSession = Auth.randomToken(32);
+      const tokenHash = await Auth.sha256Hex(rawSession);
 
       await sql`
         INSERT INTO sessions (
